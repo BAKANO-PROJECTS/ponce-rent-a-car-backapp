@@ -1,4 +1,5 @@
 import express, { Application } from "express";
+import marketingRoutes from "./marketing.routes";
 import authRoutes from "./auth.routes";
 import healthRoutes from "./health.routes";
 import cronRoutes from "./cron.routes";
@@ -37,6 +38,7 @@ function routerApi(app: Application) {
   router.use("/public", mediaRoutes);
   router.use("/public", contractRoutes);
   router.use("/whatsapp", whatsappRoutes);
+  router.use(marketingRoutes);
 
   // Admin: sesión + personal se validan una sola vez aquí (authMiddleware consulta
   // la cuenta en la base). Cada router agrega adminMiddleware en lo que es solo del admin.
