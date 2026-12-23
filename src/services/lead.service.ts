@@ -1,3 +1,4 @@
+import { campaignOnly, sanitizeAttribution } from "./attribution.service";
 import { isValidObjectId } from "mongoose";
 import { CustomError } from "../errors/customError.error";
 import { nextSequence } from "../models/counter.model";
@@ -25,17 +26,6 @@ type Lang = "es" | "en";
 
 /** Los leads de WhatsApp los crea el webhook, no el sitio. */
 const PUBLIC_SOURCES = LEAD_SOURCES.filter((s) => s !== "whatsapp_ad" && s !== "whatsapp_direct");
-const ATTRIBUTION_KEYS = [
-  "utmSource",
-  "utmMedium",
-  "utmCampaign",
-  "utmContent",
-  "utmTerm",
-  "fbclid",
-  "gclid",
-  "referrer",
-  "landingPage",
-] as const;
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
 
 export interface RequestMeta {
@@ -59,16 +49,6 @@ function has(body: Record<string, unknown>, key: string): boolean {
 
 function checkEnum(list: readonly string[], value: string, label: string): void {
   if (value && !list.includes(value)) throw new CustomError(`El valor de ${label} no es válido`, 400);
-}
-
-function sanitizeAttribution(input: unknown): Record<string, string> {
-  const out: Record<string, string> = {};
-  if (!input || typeof input !== "object") return out;
-  for (const key of ATTRIBUTION_KEYS) {
-    const v = (input as Record<string, unknown>)[key];
-    if (v !== undefined && v !== null && v !== "") out[key] = str(v, 1000);
-  }
-  return out;
 }
 
 /**
@@ -226,7 +206,7 @@ export async function upsertPublicLead(body: Record<string, unknown>, meta: Requ
     lead.set(fields);
     // La atribución original (primer toque) no se pisa; solo se completan huecos.
     for (const [k, v] of Object.entries(attribution)) {
-      if (!lead.attribution?.[k]) lead.set(`attribution.${k}`, v);
+      if (k.endsWith("Consent") || !lead.attribution?.[k]) lead.set(`attribution.${k}`, v);
     }
   }
 
@@ -236,18 +216,21 @@ export async function upsertPublicLead(body: Record<string, unknown>, meta: Requ
   await lead.save();
 
   const plain = lead.toObject() as ILead & { _id: unknown };
-  void emitWebhook(isNew ? "lead.created" : "lead.updated", plain);
+  void emitWebhook(isNew ? "lead.created" : "lead.updated", {
+    ...plain, attribution: campaignOnly(plain.attribution),
+  });
 
   if (isNew) {
     void sendCapiEvent({
       event: "Lead",
-      eventId: str(body?.eventId, 100) || `lead-${plain.code}`,
+      eventId: typeof body?.eventId === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(body.eventId)
+        ? body.eventId
+        : `lead-${plain.code}`,
       email: plain.email,
       phone: plain.phone,
-      sourceUrl: plain.attribution?.landingPage || undefined,
+      attribution: plain.attribution,
       ip: meta.ip,
       userAgent: meta.userAgent,
-      fbclid: plain.attribution?.fbclid || undefined,
     });
   }
 
