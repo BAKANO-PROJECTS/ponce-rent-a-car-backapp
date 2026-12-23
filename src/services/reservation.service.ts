@@ -1,3 +1,6 @@
+import { queueConversions } from "./conversion.service";
+import { walkInOrigin } from "./walkInOrigin.service";
+import { campaignOnly, sanitizeAttribution } from "./attribution.service";
 import crypto from "crypto";
 import { isValidObjectId, Types } from "mongoose";
 import { CustomError } from "../errors/customError.error";
@@ -32,17 +35,6 @@ import { requireE164 } from "../utils/phone";
 
 const HOLD_STATUSES = ["pending_documents", "pending_payment"];
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/;
-const ATTRIBUTION_FIELDS = [
-  "utmSource",
-  "utmMedium",
-  "utmCampaign",
-  "utmContent",
-  "utmTerm",
-  "fbclid",
-  "gclid",
-  "referrer",
-  "landingPage",
-] as const;
 /** Estados del lead que todavía no reflejan una reserva: se pueden avanzar a "reserved". */
 const LEAD_PRE_RESERVED = ["new", "contacted", "quoted"];
 
@@ -249,14 +241,6 @@ async function findCustomerFor(driver: ReturnType<typeof parseDriver>) {
   return Customer.findOne({ email: driver.email }).sort({ createdAt: 1 });
 }
 
-function parseAttribution(raw: any): Record<string, string> {
-  const out: Record<string, string> = {};
-  for (const f of ATTRIBUTION_FIELDS) {
-    if (raw?.[f] !== undefined) out[f] = String(raw[f]).slice(0, 500);
-  }
-  return out;
-}
-
 async function upsertCustomer(driver: ReturnType<typeof parseDriver>, language: "es" | "en") {
   const set: Record<string, unknown> = {
     name: driver.name,
@@ -319,7 +303,7 @@ export async function webhookPayload(reservation: any) {
           documentNumber: customer.documentNumber,
         }
       : null,
-    attribution: reservation.attribution,
+    attribution: campaignOnly(reservation.attribution),
   };
 }
 
@@ -437,7 +421,7 @@ export async function createReservation(
       status: "pending_documents",
       channel: "web",
       holdExpiresAt: new Date(Date.now() + settings.booking.holdMinutes * 60 * 1000),
-      attribution: parseAttribution(body?.attribution),
+      attribution: sanitizeAttribution(body?.attribution),
     },
     candidates.map((c) => c._id),
   );
@@ -455,16 +439,15 @@ export async function createReservation(
     sendCapiEvent({
       event: "InitiateCheckout",
       eventId:
-        typeof body?.eventId === "string" && body.eventId
+        typeof body?.eventId === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(body.eventId)
           ? body.eventId
           : `checkout-${reservation.code}`,
       email: customer.email,
       phone: customer.phone,
       value: pricing.total,
-      sourceUrl: reservation.attribution?.landingPage || undefined,
+      attribution: reservation.attribution,
       ip: meta.ip,
       userAgent: meta.userAgent,
-      fbclid: reservation.attribution?.fbclid || undefined,
     }),
   ]);
 
@@ -503,6 +486,7 @@ export async function adminCreateReservation(body: any, staff: StaffRef) {
     if (!candidateIds.length) throw new CustomError(NO_UNITS, 409);
   }
 
+  const origin = await walkInOrigin(body?.leadCode, driver.phone);
   const customer = await upsertCustomer(driver, language);
   const reservation = await createWithUnit(
     {
@@ -510,6 +494,7 @@ export async function adminCreateReservation(body: any, staff: StaffRef) {
       code: `PON-${await nextSequence("reservation")}`,
       status: "pending_payment",
       channel: "walk_in",
+      ...origin,
       createdBy: staff,
       holdExpiresAt: null,
       notes: String(body?.notes ?? "")
@@ -526,6 +511,7 @@ export async function adminCreateReservation(body: any, staff: StaffRef) {
       409,
     );
   }
+  if (origin.lead) await linkLead(String(origin.lead), reservation);
   await syncVehicleStatus(reservation.vehicle);
   await emitWebhook("reservation.created", await webhookPayload(reservation));
 
@@ -670,6 +656,7 @@ export async function adminUpdateReservation(id: string, body: any) {
       }
       status = next;
       set.status = next;
+      if (next === "confirmed") set.confirmedAt = new Date();
       // Confirmada, en curso o cerrada ya no depende del hold de 20 minutos.
       if (!HOLD_STATUSES.includes(next)) set.holdExpiresAt = null;
     }
@@ -730,6 +717,7 @@ export async function adminUpdateReservation(id: string, body: any) {
   for (const v of touched) if (v) await syncVehicleStatus(v);
 
   if (set.status === "confirmed") {
+    await queueConversions("confirmed", id);
     // Mismo efecto que una confirmación por Payphone: cuenta como alquiler y avisa al CRM.
     await Customer.updateOne({ _id: reservation.customer }, { $inc: { totalRentals: 1 } });
     const fresh = await Reservation.findById(id).lean<any>();
