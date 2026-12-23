@@ -24,6 +24,15 @@ export interface Attribution {
   gclid: string;
   referrer: string;
   landingPage: string;
+  analyticsConsent?: string;
+  marketingConsent?: string;
+  gaClientId?: string;
+  gaSessionId?: string;
+  fbp?: string;
+  fbc?: string;
+  gbraid?: string;
+  wbraid?: string;
+  visitId?: string;
 }
 
 export const AttributionSchema = new Schema<Attribution>(
@@ -37,6 +46,15 @@ export const AttributionSchema = new Schema<Attribution>(
     gclid: { type: String, default: "" },
     referrer: { type: String, default: "" },
     landingPage: { type: String, default: "" },
+    analyticsConsent: { type: String, default: "denied" },
+    marketingConsent: { type: String, default: "denied" },
+    gaClientId: { type: String, default: "" },
+    gaSessionId: { type: String, default: "" },
+    fbp: { type: String, default: "" },
+    fbc: { type: String, default: "" },
+    gbraid: { type: String, default: "" },
+    wbraid: { type: String, default: "" },
+    visitId: { type: String, default: "" },
   },
   { _id: false },
 );
