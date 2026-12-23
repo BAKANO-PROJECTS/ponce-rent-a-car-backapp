@@ -2,6 +2,7 @@ import { Router, Request, Response, NextFunction } from "express";
 import { env } from "../config/env";
 import { dbConnect, isConnected } from "../config/mongo";
 import { CustomError } from "../errors/customError.error";
+import { retryConversions } from "../services/conversion.service";
 import * as reservationService from "../services/reservation.service";
 
 const router = Router();
@@ -50,6 +51,7 @@ router.get("/expire-holds", soloCron, async (_req, res, next) => {
       throw new CustomError("Sin base de datos", 503);
     }
     const result = await reservationService.expireHolds();
+    await retryConversions();
     if (result.expired) console.log(`[cron] holds vencidos: ${result.codes.join(", ")}`);
     res.status(200).json({ ok: true, ...result, at: new Date().toISOString() });
   } catch (error) {
