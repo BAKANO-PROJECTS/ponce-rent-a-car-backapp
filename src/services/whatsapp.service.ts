@@ -1,3 +1,4 @@
+import { webOrigin } from "./walkInOrigin.service";
 import crypto from "crypto";
 import axios from "axios";
 import { env } from "../config/env";
@@ -34,7 +35,7 @@ export function normalizePhone(value: unknown): string {
 async function sendMessage(to: string, message: Record<string, unknown>): Promise<boolean> {
   const recipient = normalizePhone(to);
   if (!isWhatsappCloudEnabled()) {
-    console.warn(`[whatsapp] Cloud API sin configurar — no se envió ${String(message.type)} a ${recipient}`);
+    console.warn(`[whatsapp] Cloud API sin configurar — no se envió ${String(message.type)}`);
     return false;
   }
   try {
@@ -45,8 +46,8 @@ async function sendMessage(to: string, message: Record<string, unknown>): Promis
     );
     return true;
   } catch (error) {
-    const detail = axios.isAxiosError(error) ? JSON.stringify(error.response?.data ?? error.message) : String(error);
-    console.error(`[whatsapp] envío a ${recipient} falló:`, detail);
+    const detail = axios.isAxiosError(error) ? error.response?.status : "sin respuesta";
+    console.error(`[whatsapp] falló el envío:`, detail);
     return false;
   }
 }
@@ -127,10 +128,10 @@ export function sendFlow(
 /* Firma del webhook                                                   */
 /* ------------------------------------------------------------------ */
 
-/** Sin APP_SECRET no se valida (desarrollo); en producción debe estar definida. */
+/** Nunca procesar mensajes cuya firma no se pueda validar. */
 export function isValidSignature(rawBody: Buffer | undefined, header: string | undefined): boolean {
-  if (!env.WHATSAPP_APP_SECRET) return true;
-  if (!rawBody || !header?.startsWith("sha256=")) return false;
+  if (!env.WHATSAPP_APP_SECRET) return false;
+  if (!rawBody || !header || !/^sha256=[a-f0-9]{64}$/i.test(header)) return false;
   const expected = crypto.createHmac("sha256", env.WHATSAPP_APP_SECRET).update(rawBody).digest();
   const received = Buffer.from(header.slice(7), "hex");
   return received.length === expected.length && crypto.timingSafeEqual(received, expected);
@@ -340,7 +341,7 @@ async function createWhatsappLead(msg: InboundMessage, phone: string, profileNam
           utmContent: msg.referral?.headline ?? "",
           landingPage: msg.referral?.source_url ?? "",
         }
-      : {},
+      : (await webOrigin(text)) || {},
   });
   void emitWebhook("lead.created", lead.toObject());
   return lead;
@@ -371,7 +372,7 @@ async function handleFlowReply(msg: InboundMessage, phone: string): Promise<void
     console.warn("[whatsapp] response_json inválido en nfm_reply");
   }
   const token = String(data.flow_token ?? "").toUpperCase();
-  let lead = CODE_PATTERN.test(token) ? await Lead.findOne({ code: token }) : null;
+  let lead = CODE_PATTERN.test(token) ? await Lead.findOne({ code: token, whatsapp: phone }) : null;
   if (!lead) lead = await findLatestLead(phone);
   if (!lead) return;
 
@@ -403,7 +404,7 @@ async function handleText(msg: InboundMessage, phone: string, profileName: strin
   const code = CODE_PATTERN.exec(text)?.[0]?.toUpperCase();
 
   if (code) {
-    const lead = await Lead.findOne({ code });
+    const lead = await Lead.findOne({ code, $or: [{ whatsapp: phone }, { whatsapp: "" }, { whatsapp: null }] });
     if (lead) {
       lead.whatsapp = phone;
       if (!lead.phone) lead.phone = phone;
@@ -428,6 +429,10 @@ async function handleText(msg: InboundMessage, phone: string, profileName: strin
 
   if (recent) {
     if (!recent.whatsapp) recent.whatsapp = phone;
+    if (!recent.attribution?.utmSource && !recent.attribution?.utmCampaign) {
+      const origin = await webOrigin(text);
+      if (origin) recent.set("attribution", origin);
+    }
     if (HUMAN_WORDS.test(text)) return markNeedsHuman(recent);
     // Estado "esperando nombre": prioridad elegida, sin nombre, flujo sin cerrar.
     if (recent.priority && !recent.name && !recent.flowCompletedAt && !recent.needsHuman && text) {
@@ -484,6 +489,7 @@ export async function processWebhook(payload: any): Promise<void> {
   for (const entry of entries) {
     for (const change of entry?.changes ?? []) {
       const value = change?.value ?? {};
+      if (!env.WHATSAPP_PHONE_NUMBER_ID || value.metadata?.phone_number_id !== env.WHATSAPP_PHONE_NUMBER_ID) continue;
       const contacts: { wa_id?: string; profile?: { name?: string } }[] = value.contacts ?? [];
       for (const msg of (value.messages ?? []) as InboundMessage[]) {
         const profileName = contacts.find((c) => c.wa_id === msg.from)?.profile?.name ?? "";
