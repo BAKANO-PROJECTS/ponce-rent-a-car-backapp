@@ -9,7 +9,7 @@ import { Reservation } from "../models/reservation.model";
 import { assignUnitToReservation, freeVehicles, syncVehicleStatus } from "./availability.service";
 import { sendReservationConfirmed } from "./bookingEmail.service";
 import { assertSignedForCheckout } from "./contract.service";
-import { sendCapiEvent } from "./metaCapi.service";
+import { queueConversions } from "./conversion.service";
 import { recalculatePayments } from "./payment.service";
 import { findByAccess, webhookPayload } from "./reservation.service";
 import { emitWebhook } from "./webhook.service";
@@ -183,6 +183,7 @@ export async function confirmPayment(body: any, meta: { ip?: string; userAgent?:
   // Idempotencia: la página de respuesta se recarga más de lo que uno cree.
   if (payment.status === "approved") return done("approved", "Pago aprobado");
   if (payment.status === "canceled") return done("canceled", "El pago fue cancelado");
+  if (payment.status !== "pending") return done("error", "Este pago ya no está pendiente");
 
   if (!isPayphoneEnabled()) throw new CustomError("Los pagos en línea aún no están activos", 503);
 
@@ -258,7 +259,12 @@ export async function confirmPayment(body: any, meta: { ip?: string; userAgent?:
     },
     { new: true },
   );
-  if (!claimed) return done("approved", "Pago aprobado");
+  if (!claimed) {
+    const current = await Payment.findById(payment._id).select("status").lean<any>();
+    return current?.status === "approved"
+      ? done("approved", "Pago aprobado")
+      : done("error", "No se pudo validar el estado del pago");
+  }
 
   // Se recalcula antes de cargar la reserva: el save de abajo no debe pisar los totales.
   await recalculatePayments(payment.reservation);
@@ -270,9 +276,14 @@ export async function confirmPayment(body: any, meta: { ip?: string; userAgent?:
     if (reservation.status === "expired" || reservation.status === "cancelled")
       await ensureVehicle(reservation);
     reservation.status = "confirmed";
+    reservation.confirmedAt = claimed.approvedAt;
     reservation.holdExpiresAt = null;
   }
   await reservation.save();
+  await Promise.all([
+    firstConfirmation ? queueConversions("confirmed", reservation._id) : Promise.resolve(),
+    queueConversions("purchase", reservation._id, claimed._id, meta),
+  ]);
   await syncVehicleStatus(reservation.vehicle);
 
   const customer = firstConfirmation
@@ -310,18 +321,6 @@ export async function confirmPayment(body: any, meta: { ip?: string; userAgent?:
       currency: "USD",
     }),
     firstConfirmation ? emitWebhook("reservation.confirmed", payload) : Promise.resolve(),
-    sendCapiEvent({
-      event: "Purchase",
-      // Mismo id que puede mandar el Pixel desde la página de respuesta, para deduplicar.
-      eventId: `purchase-${clientTransactionId}`,
-      email: customer?.email,
-      phone: customer?.phone,
-      value: claimed.amount,
-      sourceUrl: reservation.attribution?.landingPage || undefined,
-      ip: meta.ip,
-      userAgent: meta.userAgent,
-      fbclid: reservation.attribution?.fbclid || undefined,
-    }),
   ]);
 
   return {
