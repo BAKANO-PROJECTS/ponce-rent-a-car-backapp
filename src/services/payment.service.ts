@@ -1,3 +1,4 @@
+import { queueConversions } from "./conversion.service";
 import crypto from "crypto";
 import { Types } from "mongoose";
 import { CustomError } from "../errors/customError.error";
@@ -108,6 +109,7 @@ export async function addManualPayment(reservationId: string, body: any, staff: 
     await Reservation.updateOne({ _id: reservation._id }, { $set: { holdExpiresAt: null } });
   }
   await recalculatePayments(reservation._id);
+  await queueConversions("purchase", reservation._id, payment._id);
 
   await emitWebhook("payment.approved", {
     reservationCode: reservation.code,
@@ -140,5 +142,6 @@ export async function refundPayment(paymentId: string) {
     throw new CustomError("Solo se puede reembolsar un pago aprobado", 409);
   }
   await recalculatePayments(payment.reservation);
+  await queueConversions("refund", payment.reservation, payment._id);
   return publicPayment(payment);
 }
