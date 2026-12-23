@@ -17,20 +17,12 @@ function optional(key: string, fallback: string): string {
   return process.env[key]?.trim() || fallback;
 }
 
-function list(key: string): string[] {
-  return optional(key, "")
-    .split(",")
-    .map((o) => o.trim())
-    .filter(Boolean);
-}
-
 export const env = {
   PORT: Number(optional("PORT", "8100")),
   NODE_ENV: optional("NODE_ENV", "development"),
   IS_VERCEL: Boolean(process.env.VERCEL),
   DB_URI: required("DB_URI"),
   JWT_SECRET: required("JWT_SECRET"),
-  CORS_ORIGINS: list("CORS_ORIGINS"),
   FRONTEND_URL: optional("FRONTEND_URL", "http://localhost:5173"),
   // Base absoluta del API para las URLs de /public/media. Vacía = se toma del host del request.
   API_PUBLIC_URL: optional("API_PUBLIC_URL", "").replace(/\/+$/, ""),
@@ -54,10 +46,21 @@ export const env = {
   WHATSAPP_APP_SECRET: optional("WHATSAPP_APP_SECRET", ""),
   WHATSAPP_FLOW_ID: optional("WHATSAPP_FLOW_ID", ""),
   WHATSAPP_FLOW_ID_FULL: optional("WHATSAPP_FLOW_ID_FULL", ""),
-  WHATSAPP_API_VERSION: optional("WHATSAPP_API_VERSION", "v21.0"),
+  WHATSAPP_API_VERSION: optional("WHATSAPP_API_VERSION", "v24.0"),
   // Número del asesor que recibe el resumen del lead (solo dígitos con código de país).
   ADVISOR_WHATSAPP: optional("ADVISOR_WHATSAPP", ""),
   ADVISOR_EMAIL: optional("ADVISOR_EMAIL", ""),
+  // Google Analytics y Data Manager. Opcionales hasta autorizar la cuenta del negocio.
+  GA4_MEASUREMENT_ID: optional("GA4_MEASUREMENT_ID", ""),
+  GA4_API_SECRET: optional("GA4_API_SECRET", ""),
+  GOOGLE_CLIENT_ID: optional("GOOGLE_CLIENT_ID", ""),
+  GOOGLE_CLIENT_SECRET: optional("GOOGLE_CLIENT_SECRET", ""),
+  GOOGLE_REFRESH_TOKEN: optional("GOOGLE_REFRESH_TOKEN", ""),
+  GOOGLE_ADS_CUSTOMER_ID: optional("GOOGLE_ADS_CUSTOMER_ID", ""),
+  GOOGLE_ADS_LOGIN_CUSTOMER_ID: optional("GOOGLE_ADS_LOGIN_CUSTOMER_ID", ""),
+  GOOGLE_ADS_CONFIRMED_ACTION_ID: optional("GOOGLE_ADS_CONFIRMED_ACTION_ID", ""),
+  GOOGLE_ADS_PAYMENT_ACTION_ID: optional("GOOGLE_ADS_PAYMENT_ACTION_ID", ""),
+  META_API_VERSION: optional("META_API_VERSION", "v24.0"),
   // Meta Conversions API.
   META_PIXEL_ID: optional("META_PIXEL_ID", ""),
   META_CAPI_TOKEN: optional("META_CAPI_TOKEN", ""),
