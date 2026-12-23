@@ -1,3 +1,4 @@
+import { campaignOnly } from "./attribution.service";
 import crypto from "crypto";
 import axios from "axios";
 import { env } from "../config/env";
@@ -29,7 +30,8 @@ async function deliver(event: WebhookEvent, data: unknown): Promise<void> {
     const url = setting?.integrations?.webhookUrl || env.WEBHOOK_URL;
     if (!url) return;
 
-    const body = JSON.stringify({ event, data, at: new Date().toISOString() });
+    const body = JSON.stringify({ event, data, at: new Date().toISOString() },
+      (key, value) => key === "attribution" ? campaignOnly(value) : value);
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (env.WEBHOOK_SECRET) {
       headers["X-Ponce-Signature"] = crypto.createHmac("sha256", env.WEBHOOK_SECRET).update(body).digest("hex");
