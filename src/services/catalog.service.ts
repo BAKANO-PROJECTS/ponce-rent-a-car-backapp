@@ -77,7 +77,11 @@ export async function getPublicConfig() {
     booking,
     // Mismo criterio que payphone.service: sin ambos datos el checkout responde 503.
     payphoneEnabled: Boolean(env.PAYPHONE_TOKEN && env.PAYPHONE_STORE_ID),
-    whatsappCloudEnabled: Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID),
+    whatsappCloudEnabled: Boolean(env.WHATSAPP_TOKEN && env.WHATSAPP_PHONE_NUMBER_ID && env.WHATSAPP_APP_SECRET && env.WHATSAPP_VERIFY_TOKEN),
+    ga4Server: Boolean(env.GA4_MEASUREMENT_ID && env.GA4_API_SECRET),
+    metaServer: Boolean(env.META_PIXEL_ID && env.META_CAPI_TOKEN),
+    adsServer: Boolean(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.GOOGLE_REFRESH_TOKEN &&
+      env.GOOGLE_ADS_CUSTOMER_ID && env.GOOGLE_ADS_CONFIRMED_ACTION_ID && env.GOOGLE_ADS_PAYMENT_ACTION_ID),
   };
 }
 
