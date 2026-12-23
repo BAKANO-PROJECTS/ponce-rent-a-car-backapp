@@ -61,6 +61,13 @@ export async function getPublicSeo(key: string) {
 }
 
 const STATIC_ROUTES = [
+  "/en",
+  "/en/guayaquil-airport-car-rental",
+  "/en/vehicles",
+  "/en/car-rental-guayaquil",
+  "/en/faq",
+  "/en/contact",
+  "/en/travel-guides",
   "/",
   "/vehiculos",
   "/alquiler-autos-guayaquil",
@@ -101,11 +108,10 @@ export async function buildSitemap(): Promise<string> {
     Guide.find({ isPublished: true }).select("slug updatedAt").sort({ publishedAt: -1 }).lean<{ slug: string; updatedAt?: Date }[]>(),
     listVehiclesForSitemap(),
   ]);
-  const today = day(new Date());
   const urls: { loc: string; lastmod: string; priority: string }[] = [
     ...STATIC_ROUTES.map((path) => ({
       loc: `${base}${path === "/" ? "/" : path}`,
-      lastmod: today,
+      lastmod: "",
       priority: path === "/" ? "1.0" : "0.8",
     })),
     ...categories.map((c) => ({ loc: `${base}/vehiculos/${c.slug}`, lastmod: day(c.updatedAt), priority: "0.7" })),
@@ -113,7 +119,7 @@ export async function buildSitemap(): Promise<string> {
     ...units.map((u) => ({ loc: `${base}/vehiculos/${u.category}/${u.slug}`, lastmod: day(u.updatedAt), priority: "0.5" })),
   ];
   const body = urls
-    .map((u) => `  <url><loc>${xmlEscape(u.loc)}</loc><lastmod>${u.lastmod}</lastmod><priority>${u.priority}</priority></url>`)
+    .map((u) => `  <url><loc>${xmlEscape(u.loc)}</loc>${u.lastmod ? `<lastmod>${u.lastmod}</lastmod>` : ""}<priority>${u.priority}</priority></url>`)
     .join("\n");
   return `<?xml version="1.0" encoding="UTF-8"?>\n<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n${body}\n</urlset>\n`;
 }
