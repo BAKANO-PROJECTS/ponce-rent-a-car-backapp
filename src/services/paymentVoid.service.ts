@@ -1,3 +1,4 @@
+import { queueConversions } from "./conversion.service";
 import { CustomError } from "../errors/customError.error";
 import { Payment } from "../models/payment.model";
 import { assertObjectId } from "./catalog.service";
@@ -52,5 +53,6 @@ export async function voidPayment(
   if (!updated) throw new CustomError("Solo se puede anular un pago aprobado", 409);
 
   const totals = await recalculatePayments(payment.reservation);
+  await queueConversions("refund", payment.reservation, payment._id);
   return { ...updated, reservationTotals: totals };
 }
