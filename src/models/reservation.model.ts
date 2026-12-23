@@ -89,6 +89,7 @@ export interface IReservation {
   /** web = la creó el cliente; walk_in = la creó el personal en el local. */
   channel: "web" | "walk_in";
   createdBy: { id: string; name: string; email: string } | null;
+  confirmedAt?: Date | null;
   holdExpiresAt: Date | null;
   documents: { license: boolean; identity: boolean };
   contract: {
@@ -200,6 +201,7 @@ const reservationSchema = new Schema<IReservation>(
       type: new Schema({ id: String, name: String, email: String }, { _id: false }),
       default: null,
     },
+    confirmedAt: { type: Date, default: null },
     holdExpiresAt: { type: Date, default: null },
     documents: {
       license: { type: Boolean, default: false },
