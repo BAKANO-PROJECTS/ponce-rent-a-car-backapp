@@ -28,7 +28,7 @@ function sanitize(user: any): SessionUser {
 
 function signToken(user: any): string {
   return jwt.sign(
-    { userId: user._id.toString(), email: user.email, accountType: user.accountType },
+    { userId: user._id.toString(), email: user.email, accountType: user.accountType, sessionVersion: user.sessionVersion ?? 0 },
     env.JWT_SECRET,
     { expiresIn: TOKEN_TTL },
   );

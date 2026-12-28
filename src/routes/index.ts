@@ -18,6 +18,7 @@ import contractRoutes from "./contract.routes";
 import adminOpsRoutes from "./adminOps.routes";
 import adminContractRoutes from "./adminContract.routes";
 import adminAuditRoutes from "./adminAudit.routes";
+import guideRoutes from "./guide.routes";
 import { authMiddleware } from "../middlewares/auth.middleware";
 import { staffMiddleware } from "../middlewares/staff.middleware";
 import { auditMiddleware } from "../middlewares/audit.middleware";
@@ -51,6 +52,7 @@ function routerApi(app: Application) {
   router.use("/admin", adminOpsRoutes);
   router.use("/admin", adminContractRoutes);
   router.use("/admin", adminAuditRoutes);
+  router.use("/admin", guideRoutes);
 }
 
 export default routerApi;

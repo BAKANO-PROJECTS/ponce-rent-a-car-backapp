@@ -13,6 +13,7 @@ export interface IUser {
   phone: string;
   accountType: AccountType;
   isActive: boolean;
+  sessionVersion?: number;
   lastLoginAt: Date | null;
   resetPasswordToken: string | null;
   resetPasswordExpires: Date | null;
@@ -29,6 +30,7 @@ const userSchema = new Schema<IUser>(
     phone: { type: String, default: "" },
     accountType: { type: String, enum: ACCOUNT_TYPES, default: "customer" },
     isActive: { type: Boolean, default: true },
+    sessionVersion: { type: Number, default: 0 },
     lastLoginAt: { type: Date, default: null },
     resetPasswordToken: { type: String, default: null },
     resetPasswordExpires: { type: Date, default: null },
