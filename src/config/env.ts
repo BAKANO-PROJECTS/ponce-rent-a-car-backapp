@@ -21,6 +21,7 @@ export const env = {
   PORT: Number(optional("PORT", "8100")),
   NODE_ENV: optional("NODE_ENV", "development"),
   IS_VERCEL: Boolean(process.env.VERCEL),
+  GUIDE_SETUP: process.env.VERCEL_ENV === "production" ? optional("PONCE_GUIDE_SETUP", "") : "",
   DB_URI: required("DB_URI"),
   JWT_SECRET: required("JWT_SECRET"),
   FRONTEND_URL: optional("FRONTEND_URL", "http://localhost:5173"),

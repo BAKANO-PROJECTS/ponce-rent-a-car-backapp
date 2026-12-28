@@ -1,5 +1,5 @@
 // Comparar segmentos completos, incluso dentro de alias localizados. /reservar es pública.
-const PRIVATE_SEGMENT = /\/(?:admin|api|reserva|reservas|reservations?|pago|pagos|payments?|pay-response|contrato|contracts?)(?:\/|$)/i;
+const PRIVATE_SEGMENT = /\/(?:admin|api|guia|reserva|reservas|reservations?|pago|pagos|payments?|pay-response|contrato|contracts?)(?:\/|$)/i;
 const PRIVATE_QUERY = /^(?:t|token|(?:access|reservation|auth|refresh|id)[_-]?token|client(?:transaction|tx)id)$/i;
 
 /** Solo una ruta relativa del sitio. Nunca recortar antes de comprobar la consulta completa. */

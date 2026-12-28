@@ -29,9 +29,9 @@ export async function authMiddleware(req: AuthRequest, res: Response, next: Next
 
   try {
     const user = await User.findById(decoded.userId)
-      .select("email name accountType isActive")
+      .select("email name accountType isActive sessionVersion")
       .lean<any>();
-    if (!user || !user.isActive) {
+    if (!user || !user.isActive || (user.sessionVersion ?? 0) !== (decoded.sessionVersion ?? 0)) {
       res.status(401).json({ message: "Tu cuenta no está activa. Inicia sesión de nuevo" });
       return;
     }
