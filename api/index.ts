@@ -3,7 +3,6 @@ import type { Express } from "express";
 import { dbConnect, isConnected } from "../src/config/mongo";
 import { createApp } from "../src/app";
 import { seedAdmin } from "../src/services/auth.service";
-import { provisionGuideAccounts } from "../src/services/guideProvision";
 
 /**
  * Entrada para Vercel.
@@ -22,7 +21,6 @@ async function ensureApp(): Promise<Express> {
     arranque = (async () => {
       await dbConnect();
       await seedAdmin();
-      await provisionGuideAccounts();
       return createApp().app;
     })().catch((error) => {
       // No se cachea un arranque fallido: la siguiente petición reintenta.
