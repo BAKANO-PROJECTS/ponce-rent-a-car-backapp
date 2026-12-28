@@ -1,3 +1,4 @@
+import { optionalDate } from "../utils/dateInput";
 import { campaignOnly, sanitizeAttribution } from "./attribution.service";
 import { isValidObjectId } from "mongoose";
 import { CustomError } from "../errors/customError.error";
@@ -277,12 +278,15 @@ export function parsePaging(query: Record<string, unknown>): { page: number; lim
 export function dateRange(from: unknown, to: unknown): Record<string, Date> | null {
   const range: Record<string, Date> = {};
   const parse = (v: unknown, endOfDay: boolean): Date | null => {
-    const s = str(v, 40);
-    if (!s) return null;
+    const validated = optionalDate(v, endOfDay ? "to" : "from");
+    if (!validated) return null;
+    if (typeof v !== "string") return validated;
+    // Mantener la interpretación previa de las horas sin zona en leads y socios.
+    const s = v.trim();
     const d = /^\d{4}-\d{2}-\d{2}$/.test(s)
       ? new Date(`${s}T${endOfDay ? "23:59:59.999" : "00:00:00"}-05:00`)
       : new Date(s);
-    return Number.isNaN(d.getTime()) ? null : d;
+    return Number.isNaN(d.getTime()) ? validated : d;
   };
   const f = parse(from, false);
   const t = parse(to, true);
