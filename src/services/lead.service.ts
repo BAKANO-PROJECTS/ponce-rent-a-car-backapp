@@ -1,5 +1,6 @@
 import { optionalDate } from "../utils/dateInput";
-import { campaignOnly, sanitizeAttribution } from "./attribution.service";
+import { initialConsent, sanitizeAttribution } from "./attribution.service";
+import { issueLeadProof } from "./consent.service";
 import { isValidObjectId } from "mongoose";
 import { CustomError } from "../errors/customError.error";
 import { nextSequence } from "../models/counter.model";
@@ -196,19 +197,19 @@ export async function upsertPublicLead(body: Record<string, unknown>, meta: Requ
     throw new CustomError("Para que te llamemos necesitamos tu teléfono (mínimo 7 dígitos)", 400);
   }
 
-  if (isNew) {
+  const proof = isNew ? issueLeadProof() : undefined;
+  if (proof) {
     lead = new Lead({
       source: "route_a",
       ...fields,
       code: `R${await nextSequence("lead")}`,
       attribution,
+      consent: initialConsent(attribution),
+      consentProofHash: proof.hash,
     });
   } else {
+    // El leadId no acredita al titular. Un cambio de canal no puede conceder permisos.
     lead.set(fields);
-    // La atribución original (primer toque) no se pisa; solo se completan huecos.
-    for (const [k, v] of Object.entries(attribution)) {
-      if (k.endsWith("Consent") || !lead.attribution?.[k]) lead.set(`attribution.${k}`, v);
-    }
   }
 
   lead.tags = computeTags(lead);
@@ -217,19 +218,17 @@ export async function upsertPublicLead(body: Record<string, unknown>, meta: Requ
   await lead.save();
 
   const plain = lead.toObject() as ILead & { _id: unknown };
-  void emitWebhook(isNew ? "lead.created" : "lead.updated", {
-    ...plain, attribution: campaignOnly(plain.attribution),
-  });
+  delete plain.consentProofHash;
+  void emitWebhook(isNew ? "lead.created" : "lead.updated", plain);
 
   if (isNew) {
-    void sendCapiEvent({
+    void sendCapiEvent("lead", plain._id, {
       event: "Lead",
       eventId: typeof body?.eventId === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(body.eventId)
         ? body.eventId
         : `lead-${plain.code}`,
       email: plain.email,
       phone: plain.phone,
-      attribution: plain.attribution,
       ip: meta.ip,
       userAgent: meta.userAgent,
     });
@@ -247,6 +246,7 @@ export async function upsertPublicLead(body: Record<string, unknown>, meta: Requ
     code: plain.code,
     status: plain.status,
     tags: plain.tags,
+    ...(proof ? { consentProof: proof.proof } : {}),
     ...(await contactLinks(plain)),
   };
 }

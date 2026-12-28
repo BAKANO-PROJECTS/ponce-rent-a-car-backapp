@@ -1,5 +1,5 @@
 import mongoose, { Schema, Types } from "mongoose";
-import { Attribution, AttributionSchema } from "./shared.schema";
+import { Attribution, AttributionSchema, Consent, ConsentSchema } from "./shared.schema";
 
 /** Mini CRM: todo contacto comercial (web, WhatsApp, formularios) es un lead. */
 export const LEAD_STATUSES = ["new", "contacted", "quoted", "reserved", "delivered", "closed", "lost"] as const;
@@ -52,6 +52,8 @@ export interface ILead {
   specificVehicle: string;
   categorySlug: string;
   attribution: Attribution;
+  consent?: Consent;
+  consentProofHash?: string;
   needsHuman: boolean;
   flowCompletedAt: Date | null;
   whatsappOpenedAt: Date | null;
@@ -87,6 +89,8 @@ const leadSchema = new Schema<ILead>(
     specificVehicle: { type: String, default: "" },
     categorySlug: { type: String, default: "" },
     attribution: { type: AttributionSchema, default: () => ({}) },
+    consent: { type: ConsentSchema, default: undefined },
+    consentProofHash: { type: String, select: false },
     needsHuman: { type: Boolean, default: false },
     flowCompletedAt: { type: Date, default: null },
     whatsappOpenedAt: { type: Date, default: null },

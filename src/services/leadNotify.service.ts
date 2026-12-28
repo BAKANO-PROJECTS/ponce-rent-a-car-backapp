@@ -1,5 +1,6 @@
 import { env } from "../config/env";
 import { ILead } from "../models/lead.model";
+import { effectiveAttribution } from "./attribution.service";
 import { layout, sendEmail } from "./email.service";
 import { getSettings } from "./settings.service";
 import { isWhatsappCloudEnabled, sendText } from "./whatsapp.service";
@@ -88,7 +89,7 @@ export async function locationLabel(code: string, lang: Lang): Promise<string> {
 }
 
 function originLabel(lead: ILead): string {
-  const a = lead.attribution || ({} as ILead["attribution"]);
+  const a = effectiveAttribution(lead);
   const utm = [a.utmSource, a.utmMedium, a.utmCampaign].filter(Boolean).join(" / ");
   const source = SOURCE_LABELS[lead.source] ?? lead.source;
   return utm ? `${source} (${utm})` : source;

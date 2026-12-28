@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from "express";
 import * as leadService from "../services/lead.service";
 import * as partnerService from "../services/partner.service";
+import { revokeLeadConsent } from "../services/consent.service";
 
 function clientIp(req: Request): string | undefined {
   const forwarded = req.headers["x-forwarded-for"];
@@ -15,13 +16,22 @@ export async function upsertLead(req: Request, res: Response, next: NextFunction
       ip: clientIp(req),
       userAgent: req.headers["user-agent"],
     });
-    res.status(201).json(result);
+    res.set("Cache-Control", "no-store").status(201).json(result);
   } catch (error) {
     next(error);
   }
 }
 
 /** POST /api/public/partners — Socio sobre Ruedas. */
+export async function revokeConsent(req: Request, res: Response, next: NextFunction) {
+  try {
+    await revokeLeadConsent(String(req.params.id), req.get("x-lead-consent") ?? "", req.body);
+    res.status(204).end();
+  } catch (error) {
+    next(error);
+  }
+}
+
 export async function createPartner(req: Request, res: Response, next: NextFunction) {
   try {
     res.status(201).json(await partnerService.createPartnerApplication(req.body ?? {}));

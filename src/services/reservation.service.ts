@@ -1,6 +1,6 @@
 import { queueConversions } from "./conversion.service";
 import { walkInOrigin } from "./walkInOrigin.service";
-import { campaignOnly, sanitizeAttribution } from "./attribution.service";
+import { initialConsent, sanitizeAttribution } from "./attribution.service";
 import crypto from "crypto";
 import { isValidObjectId, Types } from "mongoose";
 import { CustomError } from "../errors/customError.error";
@@ -304,7 +304,6 @@ export async function webhookPayload(reservation: any) {
           documentNumber: customer.documentNumber,
         }
       : null,
-    attribution: campaignOnly(reservation.attribution),
   };
 }
 
@@ -415,6 +414,7 @@ export async function createReservation(
   const candidates = await freeVehicles(String(category._id), input.pickupAt, input.returnAt);
   if (!candidates.length) throw new CustomError(NO_UNITS, 409);
 
+  const attribution = sanitizeAttribution(body?.attribution);
   const reservation = await createWithUnit(
     {
       ...baseReservationData(computed, customer, body, language),
@@ -422,7 +422,8 @@ export async function createReservation(
       status: "pending_documents",
       channel: "web",
       holdExpiresAt: new Date(Date.now() + settings.booking.holdMinutes * 60 * 1000),
-      attribution: sanitizeAttribution(body?.attribution),
+      attribution,
+      consent: initialConsent(attribution),
     },
     candidates.map((c) => c._id),
   );
@@ -437,7 +438,7 @@ export async function createReservation(
 
   await Promise.all([
     emitWebhook("reservation.created", await webhookPayload(reservation)),
-    sendCapiEvent({
+    sendCapiEvent("reservation", reservation._id, {
       event: "InitiateCheckout",
       eventId:
         typeof body?.eventId === "string" && /^[a-zA-Z0-9_-]{1,100}$/.test(body.eventId)
@@ -446,7 +447,6 @@ export async function createReservation(
       email: customer.email,
       phone: customer.phone,
       value: pricing.total,
-      attribution: reservation.attribution,
       ip: meta.ip,
       userAgent: meta.userAgent,
     }),

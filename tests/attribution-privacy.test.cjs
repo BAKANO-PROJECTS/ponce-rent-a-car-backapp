@@ -78,6 +78,7 @@ test("El CRM sanea atribuciones antiguas anidadas al serializar, sin modificar l
   require.cache[require.resolve("../dist/config/env")] = { exports: { env } };
   require.cache[require.resolve("@vercel/functions")] = { exports: { waitUntil: () => {} } };
   const { Setting } = require("../dist/models/setting.model");
+  const { Lead } = require("../dist/models/lead.model");
   const { emitWebhook } = require("../dist/services/webhook.service");
   t.mock.method(Setting, "findOne", () => ({ lean: async () => null }));
   const send = t.mock.method(require("axios"), "post", async () => {});
@@ -86,7 +87,14 @@ test("El CRM sanea atribuciones antiguas anidadas al serializar, sin modificar l
     landingPage: "https://ad.example.invalid/reserva/PON-123?t=secret",
     referrer: "https://user:secret@ref.example.invalid/admin?token=secret",
   };
+  t.mock.method(Lead, "findOneAndUpdate", () => ({
+    select: () => ({ lean: async () => ({
+      consent: { version: 1, analytics: true, marketing: false },
+      attribution: { ...legacy, analyticsConsent: "granted" },
+    }) }),
+  }));
   const data = {
+    _id: "000000000000000000000001",
     attribution: legacy,
     leads: [
       { attribution: { landingPage: "/en/contrato/123?t=secret" } },
@@ -100,8 +108,9 @@ test("El CRM sanea atribuciones antiguas anidadas al serializar, sin modificar l
   const body = send.mock.calls[0].arguments[1];
   assert.doesNotMatch(body, /secret|private-session|PON-123|ad\.example|javascript:/);
   assert.deepEqual(JSON.parse(body).data, {
+    _id: data._id,
     attribution: { utmSource: "meta_ads", utmCampaign: "gye", referrer: "https://ref.example.invalid" },
-    leads: [{ attribution: {} }, { attribution: { landingPage: "/reservar" } }, { attribution: {} }],
+    leads: [{}, {}, {}],
   });
   assert.deepEqual(data, original);
 });

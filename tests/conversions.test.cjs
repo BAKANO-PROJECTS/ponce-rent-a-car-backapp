@@ -14,6 +14,8 @@ const axios = require("axios");
 
 // Aislar la configuración antes de importar servicios. Sin lectura de .env ni red externa.
 const config = require.resolve("../dist/config/env");
+const background = [];
+require.cache[require.resolve("@vercel/functions")] = { exports: { waitUntil: work => background.push(work) } };
 const mock = randomUUID();
 require.cache[config] = { exports: { env: {
   FRONTEND_URL: "https://example.org",
@@ -23,9 +25,14 @@ require.cache[config] = { exports: { env: {
   GOOGLE_ADS_CUSTOMER_ID: "1234567890", GOOGLE_ADS_CONFIRMED_ACTION_ID: "41",
   GOOGLE_ADS_PAYMENT_ACTION_ID: "42", PAYPHONE_TOKEN: mock, PAYPHONE_STORE_ID: mock,
 } } };
-const { sanitizeAttribution, campaignOnly } = require("../dist/services/attribution.service");
+const { sanitizeAttribution, campaignOnly, initialConsent, effectiveAttribution } = require("../dist/services/attribution.service");
+const { revokeLeadConsent, revokeReservationConsent } = require("../dist/services/consent.service");
+const { upsertPublicLead } = require("../dist/services/lead.service");
+const { emitWebhook } = require("../dist/services/webhook.service");
+const { Lead } = require("../dist/models/lead.model");
+const { Setting } = require("../dist/models/setting.model");
 const { adsPayload, gaPayload, deliverAds } = require("../dist/services/googleConversions.service");
-const { metaPayload } = require("../dist/services/metaCapi.service");
+const { metaPayload, sendCapiEvent } = require("../dist/services/metaCapi.service");
 const { queueConversions, retryConversions, destinations } = require("../dist/services/conversion.service");
 const { Conversion } = require("../dist/models/conversion.model");
 const { Reservation } = require("../dist/models/reservation.model");
@@ -118,7 +125,7 @@ test("La comprobación de Google Ads solicita validación sin registrar conversi
     calls.push(body);
     return { data: {} };
   });
-  assert.equal(await deliverAds(input, true), true);
+  assert.equal(await deliverAds(input, true, async () => attribution), true);
   assert.equal(calls.length, 1);
   assert.equal(calls[0].validateOnly, true);
   assert.equal(calls[0].destinations[0].productDestinationId, "42");
@@ -161,7 +168,7 @@ test("Confirmación, abonos, anulación, reembolso, reintento y Payphone en Mong
   const booking = {
     customer: customer._id, category: new mongoose.Types.ObjectId(), categorySlug: "sedan",
     status: "pending_payment", pricing: { total: 10000 }, pickupAt: new Date(), returnAt: new Date(),
-    pickupLocation: "test", returnLocation: "test", attribution, accessToken: mock,
+    pickupLocation: "test", returnLocation: "test", attribution, consent: initialConsent(attribution), accessToken: mock,
   };
   const r = await Reservation.create({ ...booking, code: "PON-1" });
   await adminUpdateReservation(String(r._id), { status: "confirmed" });
@@ -204,4 +211,164 @@ test("Confirmación, abonos, anulación, reembolso, reintento y Payphone en Mong
   assert.ok(rows.every((row) => row.state === "sent"));
   assert.ok(!JSON.stringify(rows).includes("test@example.org"));
   assert.ok(!JSON.stringify(rows).includes(mock));
+});
+
+test("Sin versión vigente se deniega incluso si la atribución histórica decía granted", () => {
+  const legacy = effectiveAttribution({ attribution });
+  assert.deepEqual(destinations(legacy, "purchase"), []);
+  assert.equal(legacy.gaClientId, undefined);
+  const consent = initialConsent(attribution);
+  const analytics = effectiveAttribution({ attribution, consent: { ...consent, marketing: false } });
+  assert.equal(analytics.gclid, undefined);
+  assert.equal(gaPayload({ ...input, attribution: analytics }).consent.ad_user_data, "DENIED");
+  const marketing = effectiveAttribution({ attribution, consent: { ...consent, analytics: false } });
+  assert.equal(marketing.gaClientId, undefined);
+  assert.equal(marketing.visitId, undefined);
+  assert.deepEqual(destinations(marketing, "purchase"), ["meta", "ads"]);
+  assert.equal(attribution.analyticsConsent, "granted");
+});
+
+test("Solo se reciben retiradas explícitas y la autorización de Ads se repite tras OAuth", async (t) => {
+  for (const body of [{}, { marketing: true }, { analytics: false, version: 1 }, { analytics: "false" }, null]) {
+    await assert.rejects(revokeReservationConsent("PON-1", "test", body), { status: 400 });
+  }
+  await assert.rejects(revokeLeadConsent("000000000000000000000001", "", { analytics: false }), { status: 404 });
+  const post = t.mock.method(axios, "post", async () => ({ data: { access_token: mock } }));
+  assert.equal(await deliverAds(input, false, async () => sanitizeAttribution({})), false);
+  assert.equal(post.mock.callCount(), 1);
+  assert.match(post.mock.calls[0].arguments[0], /oauth2/);
+});
+
+test("Revocación autenticada, cola, Meta directo y CRM en Mongo aislado", {
+  skip: !process.env.TEST_MONGOD,
+}, async (t) => {
+  await localDb(t);
+  const env = require("../dist/config/env").env;
+  env.WEBHOOK_URL = "https://crm.example.invalid";
+  t.after(() => { delete env.WEBHOOK_URL; });
+  const calls = [];
+  let transport = async () => ({ data: { requestId: "demo", events_received: 1 } });
+  t.mock.method(axios, "post", async (url, body) => {
+    calls.push({ url, body });
+    if (url.includes("oauth2")) return { data: { access_token: mock } };
+    return transport(url, body);
+  });
+  // Los ajustes y las entregas son dobles. El lead se crea solo en la base temporal.
+  const settings = { business: { phone: "", whatsapp: "" }, booking: { locations: [{ code: "airport" }] } };
+  t.mock.method(Setting, "findOne", () => ({
+    lean: async () => settings, then: (resolve) => resolve({ ...settings, toObject: () => settings }),
+  }));
+  const reserve = (code, consent = initialConsent(attribution)) => Reservation.create({
+    code, attribution, consent, accessToken: mock, confirmedAt: new Date(),
+    category: new mongoose.Types.ObjectId(), customer: new mongoose.Types.ObjectId(),
+    pickupAt: new Date(), returnAt: new Date(), pickupLocation: "test", returnLocation: "test",
+    categorySlug: "sedan", status: "confirmed", pricing: { total: 10000 },
+  });
+  const jobs = (row) => Conversion.find({ reservation: row._id }).lean();
+  const r = await reserve("PON-10");
+  const other = await reserve("PON-11");
+  const legacy = await reserve("PON-12", null);
+  await queueConversions("confirmed", legacy._id);
+  assert.equal((await jobs(legacy)).length, 0);
+  await assert.rejects(revokeReservationConsent(r.code, "wrong", { marketing: false }), { status: 404 });
+  await assert.rejects(revokeReservationConsent(r.code, "", { analytics: false }), { status: 404 });
+  assert.equal((await Reservation.findById(r._id)).consent.version, 1);
+
+  transport = async () => { throw new Error("interrupción sintética"); };
+  await queueConversions("confirmed", r._id);
+  assert.equal((await jobs(r)).filter(j => j.state === "pending").length, 3);
+  await Conversion.updateOne({ reservation: r._id, destination: "meta" }, { $set: { state: "processing" } });
+  await Promise.all([
+    revokeReservationConsent(r.code, mock, { marketing: false }),
+    revokeReservationConsent(r.code, mock, { marketing: false }),
+  ]);
+  const current = await Reservation.findById(r._id).lean();
+  assert.equal(current.consent.version, 2);
+  assert.equal(current.consent.analytics, true);
+  assert.equal(current.consent.marketing, false);
+  assert.equal(current.attribution.marketingConsent, "granted");
+  assert.equal((await jobs(r)).filter(j => j.state === "skipped" && j.revokedAt).length, 2);
+  assert.equal((await Reservation.findById(other._id)).consent.version, 1);
+  transport = async () => ({ data: { requestId: "ok", events_received: 1 } });
+  calls.length = 0;
+  await Conversion.updateMany({ reservation: r._id }, { $set: { nextAttempt: new Date(0) } });
+  await Promise.all([retryConversions(), retryConversions()]);
+  await queueConversions("confirmed", r._id);
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].body.consent.ad_user_data, "DENIED");
+  assert.equal((await jobs(r)).filter(j => j.state === "sent").length, 1);
+  await revokeReservationConsent(r.code, mock, { analytics: false });
+  assert.equal((await jobs(r)).filter(j => j.state === "sent").length, 1);
+  await sendCapiEvent("reservation", r._id, { event: "InitiateCheckout", eventId: "demo", userAgent: "test", ip: "192.0.2.1" });
+  assert.equal(calls.length, 1);
+
+  await Promise.all([
+    revokeReservationConsent(other.code, mock, { analytics: false }),
+    revokeReservationConsent(other.code, mock, { marketing: false }),
+  ]);
+  const both = await Reservation.findById(other._id).lean();
+  assert.equal(both.consent.version, 3);
+  assert.equal(both.consent.marketing, false);
+  assert.equal(both.consent.analytics, false);
+  await emitWebhook("reservation.confirmed", { id: String(r._id), customer: { name: "Synthetic" }, attribution, accessToken: mock });
+  const operational = JSON.parse(calls.at(-1).body).data;
+  assert.deepEqual(operational, { id: String(r._id), customer: { name: "Synthetic" } });
+
+  const lead = await upsertPublicLead({ source: "route_a", attribution }, { ip: "192.0.2.1", userAgent: "test" });
+  await Promise.all(background);
+  assert.equal(calls.filter(c => c.url.includes("facebook")).length, 1);
+  calls.length = 0;
+  const stored = await Lead.findById(lead._id).lean();
+  assert.equal(stored.consentProofHash, undefined);
+  assert.ok(lead.consentProof);
+  await assert.rejects(revokeLeadConsent(String(lead._id), "0".repeat(64), { marketing: false }), { status: 404 });
+  await revokeLeadConsent(String(lead._id), lead.consentProof, { analytics: false, marketing: false });
+  const again = await upsertPublicLead({ leadId: String(lead._id), attribution }, {});
+  await Promise.all(background);
+  assert.equal(again.consentProof, undefined);
+  const withdrawn = await Lead.findById(lead._id).lean();
+  assert.equal(withdrawn.consent.version, 2);
+  assert.equal(withdrawn.consent.marketing, false);
+  assert.equal(withdrawn.consent.analytics, false);
+  await sendCapiEvent("lead", lead._id, { event: "Lead", eventId: "demo", userAgent: "test", ip: "192.0.2.1" });
+  await emitWebhook("lead.updated", { ...stored, consentProof: lead.consentProof, consentProofHash: "demo" });
+  const crm = JSON.parse(calls.at(-1).body).data;
+  assert.equal(crm.code, lead.code);
+  assert.equal(crm.attribution, undefined);
+  assert.equal(crm.consentProof, undefined);
+  assert.equal(crm.consentProofHash, undefined);
+  assert.equal(crm.consent, undefined);
+  assert.ok(!JSON.stringify(calls).includes(lead.consentProof));
+  assert.equal(calls.filter(c => c.url.includes("facebook")).length, 0);
+
+  // Retirada mientras Ads espera la autorización. El login simulado puede completarse,
+  // pero la segunda comprobación impide enviar el evento y la cola no lo reprograma.
+  const racing = await reserve("PON-13");
+  const originalPost = axios.post;
+  t.mock.method(axios, "post", async (url, body) => {
+    if (url.includes("oauth2")) await revokeReservationConsent(racing.code, mock, { marketing: false });
+    return originalPost(url, body);
+  });
+  calls.length = 0;
+  await queueConversions("confirmed", racing._id);
+  assert.equal(calls.filter(c => c.url.includes("datamanager")).length, 0);
+  assert.equal((await jobs(racing)).find(j => j.destination === "ads").state, "skipped");
+
+  // Una entrega ya iniciada puede fallar tras la retirada. El trabajador antiguo
+  // no debe volver a poner en cola el evento que se acaba de cancelar.
+  const inFlight = await reserve("PON-14");
+  transport = async (url) => {
+    if (url.includes("facebook")) {
+      await revokeReservationConsent(inFlight.code, mock, { marketing: false });
+      throw new Error("fallo posterior a la retirada");
+    }
+    return { data: { requestId: "ok", events_received: 1 } };
+  };
+  calls.length = 0;
+  await queueConversions("confirmed", inFlight._id);
+  const metaJob = (await jobs(inFlight)).find(j => j.destination === "meta");
+  assert.equal(metaJob.state, "skipped");
+  assert.ok(metaJob.revokedAt);
+  await retryConversions();
+  assert.equal(calls.filter(c => c.url.includes("facebook")).length, 1);
 });

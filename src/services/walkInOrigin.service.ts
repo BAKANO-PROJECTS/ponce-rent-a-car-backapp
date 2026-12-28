@@ -1,6 +1,7 @@
 import { CustomError } from "../errors/customError.error";
 import { Lead } from "../models/lead.model";
 import { MarketingVisit } from "../models/marketing.model";
+import { effectiveAttribution } from "./attribution.service";
 
 const webReference = /\bWEB-([a-f0-9]{24})\b/i;
 
@@ -47,7 +48,8 @@ export async function walkInOrigin(input: unknown, phone: string) {
   if (phones.length && !phones.includes(phoneDigits(phone))) {
     throw new CustomError("El teléfono del conductor no coincide con la solicitud", 409);
   }
-  const { utmSource, utmMedium, utmCampaign, utmContent, utmTerm } = lead.attribution || {};
+  const origin = effectiveAttribution(lead);
+  const { utmSource, utmMedium, utmCampaign, utmContent, utmTerm } = origin;
   return {
     lead: lead._id,
     attribution: {
@@ -57,8 +59,8 @@ export async function walkInOrigin(input: unknown, phone: string) {
       utmContent,
       utmTerm,
       marketingConsent: "denied",
-      analyticsConsent: lead.attribution?.analyticsConsent || "denied",
-      visitId: lead.attribution?.visitId,
+      analyticsConsent: origin.analyticsConsent,
+      visitId: origin.visitId,
     },
   };
 }

@@ -3,6 +3,7 @@ import * as customerService from "../services/customer.service";
 import * as documentService from "../services/document.service";
 import * as pricingService from "../services/pricing.service";
 import * as reservationService from "../services/reservation.service";
+import { revokeReservationConsent } from "../services/consent.service";
 
 /** El token del cliente llega como `?t=` o en el header `X-Reservation-Token`. */
 export function accessToken(req: Request): string {
@@ -47,6 +48,15 @@ export async function getReservation(req: Request, res: Response, next: NextFunc
       .json(
         await reservationService.getPublicReservation(String(req.params.code), accessToken(req)),
       );
+  } catch (error) {
+    next(error);
+  }
+}
+
+export async function revokeConsent(req: Request, res: Response, next: NextFunction) {
+  try {
+    await revokeReservationConsent(String(req.params.code), req.get("x-reservation-token") ?? "", req.body);
+    res.status(204).end();
   } catch (error) {
     next(error);
   }

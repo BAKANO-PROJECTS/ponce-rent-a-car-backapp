@@ -28,6 +28,7 @@ router.post("/quote", bookingController.quote);
 router.post("/reservations", bookingController.createReservation);
 router.get("/reservations/:code", bookingController.getReservation);
 router.patch("/reservations/:code/contact", bookingController.updateContact);
+router.patch("/reservations/:code/consent", bookingController.revokeConsent);
 router.post("/reservations/:code/documents", uploadDocuments, bookingController.uploadDocuments);
 router.post("/reservations/:code/checkout", paymentController.checkout);
 router.post("/payments/confirm", paymentController.confirm);

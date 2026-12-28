@@ -113,6 +113,7 @@ test("El cierre por código R exige teléfono compatible y evita reutilizar el l
   const lead = {
     _id: "lead",
     phone: "+593998765432",
+    consent: { version: 1, analytics: false, marketing: true },
     attribution: {
       utmSource: "instagram",
       utmCampaign: "gye",
