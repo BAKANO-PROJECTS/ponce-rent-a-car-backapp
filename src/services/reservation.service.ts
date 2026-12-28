@@ -28,7 +28,8 @@ import {
 } from "./availability.service";
 import { assertObjectId, paged, pageParams, searchRegex } from "./catalog.service";
 import { sendCapiEvent } from "./metaCapi.service";
-import { computeQuote, parseDateInput, parseQuoteInput, QuoteInput } from "./pricing.service";
+import { adminDateRange } from "../utils/dateInput";
+import { computeQuote, parseQuoteInput, QuoteInput } from "./pricing.service";
 import { emitWebhook } from "./webhook.service";
 import { assertLicenseCovers, parseDriverLicense } from "../utils/license";
 import { requireE164 } from "../utils/phone";
@@ -553,25 +554,16 @@ export async function expireHolds(): Promise<{ expired: number; codes: string[] 
 // ---------------------------------------------------------------------------
 
 function dateRange(query: any, field: string): Record<string, unknown> {
-  const from = parseDateInput(query?.from);
-  const to = parseDateInput(query?.to);
-  if (!from && !to) return {};
-  const range: Record<string, Date> = {};
-  if (from) range.$gte = from;
-  // "to" como fecha sola incluye todo ese día.
-  if (to)
-    range.$lte = /^\d{4}-\d{2}-\d{2}$/.test(String(query.to))
-      ? new Date(to.getTime() + 86_399_999)
-      : to;
-  return { [field]: range };
+  const range = adminDateRange(query?.from, query?.to);
+  return range ? { [field]: range } : {};
 }
 
 export async function adminListReservations(query: any) {
+  const filter: Record<string, unknown> = { ...dateRange(query, "pickupAt") };
   // Vercel Hobby solo permite un cron diario: el panel vence los holds al abrirse
   // para no mostrar como "pendientes" reservas que ya expiraron.
   await expireHolds();
   const { page, limit, skip } = pageParams(query);
-  const filter: Record<string, unknown> = { ...dateRange(query, "pickupAt") };
   if (query?.status) filter.status = String(query.status);
   if (query?.verification) filter.verification = String(query.verification);
   if (query?.category) filter.categorySlug = String(query.category).toLowerCase();

@@ -1,3 +1,4 @@
+import { parseDateInput } from "../utils/dateInput";
 import { CustomError } from "../errors/customError.error";
 import { Category } from "../models/category.model";
 import { Coverage } from "../models/coverage.model";
@@ -9,6 +10,8 @@ import { I18nText } from "../models/shared.schema";
 import { countAvailableUnits } from "./availability.service";
 import { getSettings } from "./settings.service";
 
+export { parseDateInput };
+
 /**
  * Guayaquil es UTC-5 todo el año (Ecuador no tiene horario de verano), así que
  * un desfase fijo es exacto y evita depender de la base de zonas del runtime.
@@ -16,21 +19,6 @@ import { getSettings } from "./settings.service";
 export const GYE_OFFSET_MS = 5 * 60 * 60 * 1000;
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
-
-/**
- * Una fecha sin zona ("2026-10-05T10:00") se interpreta como hora de Guayaquil:
- * en Vercel el runtime corre en UTC y la leería 5 horas corrida.
- */
-export function parseDateInput(value: unknown): Date | null {
-  if (typeof value !== "string" && !(value instanceof Date)) return null;
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value;
-  const raw = value.trim();
-  if (!raw) return null;
-  const hasZone = /(Z|[+-]\d{2}:?\d{2})$/i.test(raw);
-  const withTime = /^\d{4}-\d{2}-\d{2}$/.test(raw) ? `${raw}T00:00:00` : raw;
-  const date = new Date(hasZone ? withTime : `${withTime}-05:00`);
-  return Number.isNaN(date.getTime()) ? null : date;
-}
 
 /** Componentes de fecha en hora de Guayaquil. */
 export function localParts(date: Date): { year: number; month: number; day: number } {

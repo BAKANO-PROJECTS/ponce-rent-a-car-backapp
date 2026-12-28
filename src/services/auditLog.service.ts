@@ -1,8 +1,7 @@
 import { AuditLog } from "../models/auditLog.model";
 import { paged, pageParams, searchRegex } from "./catalog.service";
-import { formatLocal, parseDateInput } from "./pricing.service";
-
-const DAY_MS = 24 * 60 * 60 * 1000;
+import { formatLocal } from "./pricing.service";
+import { adminDateRange } from "../utils/dateInput";
 
 /** Filtros comunes del listado y del CSV: persona, acción, entidad, fechas y texto libre. */
 function buildFilter(query: any): Record<string, unknown> {
@@ -16,13 +15,8 @@ function buildFilter(query: any): Record<string, unknown> {
   }
   const entity = String(query?.entity ?? "").trim();
   if (entity) filter.entity = entity;
-  const at: Record<string, Date> = {};
-  const from = query?.from ? parseDateInput(String(query.from)) : null;
-  const to = query?.to ? parseDateInput(String(query.to)) : null;
-  if (from) at.$gte = from;
-  // Un "hasta" con solo fecha incluye el día completo en Guayaquil.
-  if (to) at.$lt = /^\d{4}-\d{2}-\d{2}$/.test(String(query.to)) ? new Date(to.getTime() + DAY_MS) : to;
-  if (Object.keys(at).length) filter.at = at;
+  const at = adminDateRange(query?.from, query?.to, "exclusive");
+  if (at) filter.at = at;
   const rx = searchRegex(query?.q);
   if (rx) filter.$or = [{ summary: rx }, { "actor.name": rx }, { "actor.email": rx }, { ip: rx }, { entityId: rx }];
   if (query?.success === "false") filter.success = false;

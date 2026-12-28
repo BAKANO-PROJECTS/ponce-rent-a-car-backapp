@@ -14,7 +14,7 @@ import {
   countReservableByCategory,
   overlapFilter,
 } from "./availability.service";
-import { parseDateInput } from "./pricing.service";
+import { optionalDate, parseDateInput } from "../utils/dateInput";
 import { getSettings, updateSettings } from "./settings.service";
 import { generateVehicleSlug } from "./vehiclePublic.service";
 
@@ -420,8 +420,8 @@ export async function adminDeleteVehicle(id: string) {
 
 /** GET /admin/availability: ocupación por unidad en un rango (por defecto, los próximos 30 días). */
 export async function adminAvailability(query: any) {
-  const from = parseDateInput(query?.from) ?? new Date();
-  const to = parseDateInput(query?.to) ?? new Date(from.getTime() + 30 * 24 * 60 * 60 * 1000);
+  const from = optionalDate(query?.from, "from") ?? new Date();
+  const to = optionalDate(query?.to, "to") ?? new Date(from.getTime() + 30 * 24 * 60 * 60 * 1000);
   if (to.getTime() <= from.getTime()) throw new CustomError("El rango de fechas no es válido", 400);
 
   const [vehicles, reservations] = await Promise.all([
