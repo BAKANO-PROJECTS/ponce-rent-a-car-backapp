@@ -15,8 +15,16 @@ export function sanitizeAttribution(input: unknown): Partial<Attribution> {
     const value = read(key);
     if (/^[a-z0-9_.~ -]{1,150}$/i.test(value) && !/\d{9}/.test(value)) out[key] = value;
   }
-  const page = read("landingPage").split(/[?#]/)[0];
-  if (/^\/(?!\/|(?:admin|reserva|pago|contrato)(?:\/|$))[a-z0-9/_-]*$/i.test(page))
+  // No truncar una URL antes de buscar el parámetro privado: un segundo "?" es parte de la consulta.
+  const landing = typeof raw.landingPage === "string" ? raw.landingPage.trim() : "";
+  const pathAndQuery = landing.length <= 500 ? landing.split("#", 1)[0] : "";
+  const separator = pathAndQuery.indexOf("?");
+  const page = separator < 0 ? pathAndQuery : pathAndQuery.slice(0, separator);
+  const query = separator < 0 ? "" : pathAndQuery.slice(separator + 1);
+  if (
+    !new URLSearchParams(query).has("t") &&
+    /^\/(?!\/|(?:admin|reserva|pago|pay-response|contrato)(?:\/|$))[a-z0-9/_-]*$/i.test(page)
+  )
     out.landingPage = page;
   try {
     const referrer = new URL(read("referrer"));
