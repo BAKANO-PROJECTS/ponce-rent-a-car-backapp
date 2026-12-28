@@ -24,6 +24,12 @@ export async function dbConnect(): Promise<boolean> {
 
   if (!promesa) {
     promesa = mongoose.connect(env.DB_URI, {
+      // Cada instancia de Vercel tiene su propio pool. Evitar que el límite
+      // predeterminado de 100 conexiones por servidor agote el clúster M0.
+      maxPoolSize: 5,
+      minPoolSize: 0,
+      maxIdleTimeMS: 60_000,
+      waitQueueTimeoutMS: 8_000,
       // Fallar rápido y reintentar es mejor que dejar la petición colgada.
       serverSelectionTimeoutMS: 8000,
       // Sin buffer, una consulta lanzada antes de tiempo falla en vez de
