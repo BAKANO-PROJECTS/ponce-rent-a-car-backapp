@@ -1,3 +1,4 @@
+import { publicLandingPage } from "../utils/landingPage";
 import crypto from "crypto";
 import { isIP } from "node:net";
 import axios from "axios";
@@ -33,7 +34,8 @@ export function metaPayload(input: CapiInput) {
   const email = input.email?.trim().toLowerCase();
   const phone = toE164(input.phone);
   if (!email && !phone && !a.fbc && !a.fbp && !(web && input.ip)) return;
-  const path = /^\/(?:en\/)?[a-zA-Z0-9_-]*$/.test(a.landingPage ?? "") ? a.landingPage : "/";
+  const landing = publicLandingPage(a.landingPage);
+  const path = landing && /^\/(?:en\/)?[a-zA-Z0-9_-]*$/.test(landing) ? landing : "/";
   return {
     data: [
       {
@@ -41,7 +43,7 @@ export function metaPayload(input: CapiInput) {
         event_time: Math.floor((input.at?.getTime() ?? Date.now()) / 1000),
         event_id: input.eventId,
         action_source: web ? "website" : "other",
-        event_source_url: web ? new URL(path || "/", env.FRONTEND_URL).href : undefined,
+        event_source_url: web ? new URL(path, env.FRONTEND_URL).href : undefined,
         user_data: {
           em: email ? hash(email) : undefined,
           ph: phone ? hash(phone.slice(1)) : undefined,

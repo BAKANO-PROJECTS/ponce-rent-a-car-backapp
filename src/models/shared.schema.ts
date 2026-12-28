@@ -1,3 +1,4 @@
+import { publicLandingPage, referrerOrigin } from "../utils/landingPage";
 import { Schema } from "mongoose";
 
 /** Texto bilingüe. El frontend elige el idioma; el admin edita ambos. */
@@ -44,8 +45,8 @@ export const AttributionSchema = new Schema<Attribution>(
     utmTerm: { type: String, default: "" },
     fbclid: { type: String, default: "" },
     gclid: { type: String, default: "" },
-    referrer: { type: String, default: "" },
-    landingPage: { type: String, default: "" },
+    referrer: { type: String, default: "", set: (v: unknown) => referrerOrigin(v) ?? "" },
+    landingPage: { type: String, default: "", set: (v: unknown) => publicLandingPage(v) ?? "" },
     analyticsConsent: { type: String, default: "denied" },
     marketingConsent: { type: String, default: "denied" },
     gaClientId: { type: String, default: "" },

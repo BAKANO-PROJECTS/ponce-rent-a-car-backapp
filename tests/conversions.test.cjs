@@ -77,6 +77,19 @@ test("Meta usa el ID del Pixel y normaliza los identificadores antes de aplicar 
   assert.equal(event.event_source_url, "https://example.org/");
 });
 
+test("Meta sanea páginas de entrada antiguas antes de construir la URL del evento", () => {
+  for (const landingPage of [
+    "/pay-response", "/en/contrato/123", "/en/?x=?&t=secret",
+    "https://example.invalid/reserva/id?t=secret", "/" + "x".repeat(500),
+  ]) {
+    const payload = metaPayload({ ...input, event: "Lead", attribution: { ...attribution, landingPage } });
+    assert.equal(payload.data[0].event_source_url, "https://example.org/");
+  }
+  const legacy = { ...attribution, landingPage: "/en/vehicles?utm_source=google#top" };
+  const payload = metaPayload({ ...input, event: "Lead", attribution: legacy });
+  assert.equal(payload.data[0].event_source_url, "https://example.org/en/vehicles");
+});
+
 test("Google recibe valor cobrado, moneda, ID y consentimiento con datos normalizados", () => {
   const ads = adsPayload(input);
   assert.equal(ads.destinations[0].productDestinationId, "42");

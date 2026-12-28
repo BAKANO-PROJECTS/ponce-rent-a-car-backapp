@@ -1,3 +1,4 @@
+import { publicLandingPage, referrerOrigin } from "../utils/landingPage";
 import type { Attribution } from "../models/shared.schema";
 
 /** Guardar solo las categorías consentidas. Nunca guardar tokens de enlaces privados. */
@@ -15,23 +16,10 @@ export function sanitizeAttribution(input: unknown): Partial<Attribution> {
     const value = read(key);
     if (/^[a-z0-9_.~ -]{1,150}$/i.test(value) && !/\d{9}/.test(value)) out[key] = value;
   }
-  // No truncar una URL antes de buscar el parámetro privado: un segundo "?" es parte de la consulta.
-  const landing = typeof raw.landingPage === "string" ? raw.landingPage.trim() : "";
-  const pathAndQuery = landing.length <= 500 ? landing.split("#", 1)[0] : "";
-  const separator = pathAndQuery.indexOf("?");
-  const page = separator < 0 ? pathAndQuery : pathAndQuery.slice(0, separator);
-  const query = separator < 0 ? "" : pathAndQuery.slice(separator + 1);
-  if (
-    !new URLSearchParams(query).has("t") &&
-    /^\/(?!\/|(?:admin|reserva|pago|pay-response|contrato)(?:\/|$))[a-z0-9/_-]*$/i.test(page)
-  )
-    out.landingPage = page;
-  try {
-    const referrer = new URL(read("referrer"));
-    if (["http:", "https:"].includes(referrer.protocol)) out.referrer = referrer.origin;
-  } catch {
-    /* Acceso directo o referencia inválida. */
-  }
+  const page = publicLandingPage(raw.landingPage);
+  if (page) out.landingPage = page;
+  const referrer = referrerOrigin(raw.referrer);
+  if (referrer) out.referrer = referrer;
   if (analytics) {
     if (/^[a-zA-Z0-9_-]{8,100}$/.test(read("visitId"))) out.visitId = read("visitId");
     if (/^\d{1,20}\.\d{1,20}$/.test(read("gaClientId"))) out.gaClientId = read("gaClientId");
@@ -52,5 +40,9 @@ export function sanitizeAttribution(input: unknown): Partial<Attribution> {
 export function campaignOnly(a?: Partial<Attribution>) {
   if (!a) return {};
   const { utmSource, utmMedium, utmCampaign, utmContent, utmTerm, landingPage, referrer } = a;
-  return { utmSource, utmMedium, utmCampaign, utmContent, utmTerm, landingPage, referrer };
+  return {
+    utmSource, utmMedium, utmCampaign, utmContent, utmTerm,
+    landingPage: publicLandingPage(landingPage),
+    referrer: referrerOrigin(referrer),
+  };
 }
