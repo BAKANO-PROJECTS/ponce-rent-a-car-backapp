@@ -73,6 +73,42 @@ test("El mensaje WEB se asocia al chat y al cierre interno, sin atribuir consent
   await assert.rejects(walkInOrigin("WEB-" + "0".repeat(24), ""));
 });
 
+test("Los anuncios de WhatsApp conservan la campaña sin guardar ni enviar source_url", async (t) => {
+  const { Counter } = require("../dist/models/counter.model");
+  const { Setting } = require("../dist/models/setting.model");
+  const webhook = require("../dist/services/webhook.service");
+  t.mock.method(Counter, "updateOne", async () => {});
+  t.mock.method(Counter, "findOneAndUpdate", async () => ({ seq: 1001 }));
+  t.mock.method(Lead, "findOne", () => ({ sort: async () => null }));
+  t.mock.method(Setting, "findOne", () => ({ lean: async () => null }));
+  t.mock.method(require("axios"), "post", async () => assert.fail("No se debe usar la red"));
+  const create = t.mock.method(Lead, "create", async (data) => new Lead(data));
+  const send = t.mock.method(webhook, "emitWebhook", async () => {});
+  for (const source_url of [
+    "https://ad.example.invalid/reserva/PON-123?t=secret", "/en/admin/login",
+    "https://ad.example.invalid/" + "x".repeat(500), "/reservar",
+  ]) {
+    const message = {
+      id: randomUUID(), from: "15555550111", type: "text", text: { body: "Hola" },
+      referral: { source_id: "123456789012345", headline: "Oferta", source_url },
+    };
+    const value = { metadata: { phone_number_id: "test" }, messages: [message] };
+    await processWebhook({ entry: [{ changes: [{ value }] }] });
+    const saved = create.mock.calls.at(-1).arguments[0].attribution;
+    assert.deepEqual(saved, {
+      utmSource: "meta_ads", utmMedium: "click_to_whatsapp",
+      utmCampaign: "123456789012345", utmContent: "Oferta",
+    });
+    const [event, data] = send.mock.calls.at(-1).arguments;
+    assert.equal(event, "lead.created");
+    assert.equal(data.attribution.landingPage, "");
+    assert.equal(data.attribution.marketingConsent, "denied");
+    assert.doesNotMatch(JSON.stringify(data), /secret|ad\.example|PON-123/);
+  }
+  assert.equal(create.mock.callCount(), 4);
+  assert.equal(send.mock.callCount(), 4);
+});
+
 test("El cierre por código R exige teléfono compatible y evita reutilizar el lead", async (t) => {
   const lead = {
     _id: "lead",

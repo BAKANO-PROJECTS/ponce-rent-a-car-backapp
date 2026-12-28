@@ -255,7 +255,7 @@ interface InboundMessage {
     list_reply?: { id: string; title: string };
     nfm_reply?: { response_json: string; name?: string; body?: string };
   };
-  referral?: { source_id?: string; source_type?: string; source_url?: string; headline?: string; body?: string };
+  referral?: { source_id?: string; source_type?: string; headline?: string; body?: string };
 }
 
 // Meta reintenta el webhook si tarda; este set evita procesar dos veces el mismo
@@ -333,13 +333,13 @@ async function createWhatsappLead(msg: InboundMessage, phone: string, profileNam
     comments: [profileName && `Perfil de WhatsApp: ${profileName}`, text && `Primer mensaje: ${text.slice(0, 500)}`]
       .filter(Boolean)
       .join("\n"),
+    // La URL externa del anuncio no es una página de entrada del sitio.
     attribution: fromAd
       ? {
           utmSource: "meta_ads",
           utmMedium: "click_to_whatsapp",
           utmCampaign: msg.referral?.source_id ?? "",
           utmContent: msg.referral?.headline ?? "",
-          landingPage: msg.referral?.source_url ?? "",
         }
       : (await webOrigin(text)) || {},
   });
