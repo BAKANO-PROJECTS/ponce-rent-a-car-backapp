@@ -1,5 +1,5 @@
 import mongoose, { Schema, Types } from "mongoose";
-import { Attribution, AttributionSchema, I18nText, I18nTextSchema } from "./shared.schema";
+import { Attribution, AttributionSchema, Consent, ConsentSchema, I18nText, I18nTextSchema } from "./shared.schema";
 
 export const RESERVATION_STATUSES = [
   "pending_documents",
@@ -125,6 +125,7 @@ export interface IReservation {
   };
   language: "es" | "en";
   attribution: Attribution;
+  consent?: Consent;
   notes: string;
   createdAt?: Date;
   updatedAt?: Date;
@@ -249,6 +250,7 @@ const reservationSchema = new Schema<IReservation>(
     },
     language: { type: String, enum: ["es", "en"], default: "es" },
     attribution: { type: AttributionSchema, default: () => ({}) },
+    consent: { type: ConsentSchema, default: undefined },
     notes: { type: String, default: "" },
   },
   { timestamps: true },

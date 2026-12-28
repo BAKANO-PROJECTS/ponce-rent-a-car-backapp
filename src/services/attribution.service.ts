@@ -1,5 +1,27 @@
 import { publicLandingPage, referrerOrigin } from "../utils/landingPage";
-import type { Attribution } from "../models/shared.schema";
+import type { Attribution, Consent } from "../models/shared.schema";
+
+export function initialConsent(attribution: Partial<Attribution>): Consent {
+  return {
+    version: 1,
+    analytics: attribution.analyticsConsent === "granted",
+    marketing: attribution.marketingConsent === "granted",
+    changedAt: new Date(),
+    authorizations: 0,
+  };
+}
+
+/** La señal original limita el permiso vigente. Una revocación nunca concede otra categoría. */
+export function effectiveAttribution(record?: { attribution?: Partial<Attribution>; consent?: Consent }) {
+  const { consent, attribution } = record ?? {};
+  if (!consent || !Number.isSafeInteger(consent.version) || consent.version < 1 || !attribution)
+    return sanitizeAttribution(undefined);
+  return sanitizeAttribution({
+    ...attribution,
+    analyticsConsent: consent.analytics === true ? attribution.analyticsConsent : "denied",
+    marketingConsent: consent.marketing === true ? attribution.marketingConsent : "denied",
+  });
+}
 
 /** Guardar solo las categorías consentidas. Nunca guardar tokens de enlaces privados. */
 export function sanitizeAttribution(input: unknown): Partial<Attribution> {

@@ -15,6 +15,7 @@ export interface IConversion {
   attempts: number;
   nextAttempt: Date;
   httpStatus?: number;
+  revokedAt?: Date;
 }
 
 // El _id integra destino, hito y reserva o pago. MongoDB impide dos altas
@@ -32,6 +33,7 @@ const conversionSchema = new Schema<IConversion>(
     attempts: { type: Number, default: 0 },
     nextAttempt: { type: Date, default: Date.now },
     httpStatus: Number,
+    revokedAt: Date,
   },
   { timestamps: true },
 );

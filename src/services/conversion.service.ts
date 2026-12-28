@@ -14,6 +14,8 @@ import {
   type ConversionInput,
 } from "./googleConversions.service";
 import { deliverMeta, metaEnabled } from "./metaCapi.service";
+import { effectiveAttribution } from "./attribution.service";
+import { authorizeAttribution } from "./consent.service";
 
 interface RequestInfo {
   ip?: string;
@@ -48,9 +50,10 @@ async function deliver(job: IConversion, meta?: RequestInfo): Promise<boolean> {
   if (job.target !== targetFor(job.destination, job.kind)) return false;
   let eventAt = job.at;
   const reservation = await Reservation.findById(job.reservation)
-    .select("code attribution categorySlug customer status confirmedAt")
+    .select("code attribution consent categorySlug customer status confirmedAt")
     .lean<any>();
-  if (!reservation || !destinations(reservation.attribution, job.kind).includes(job.destination))
+  const attribution = effectiveAttribution(reservation);
+  if (!reservation || !destinations(attribution, job.kind).includes(job.destination))
     return false;
   const payment = job.payment
     ? await Payment.findOne({ _id: job.payment, reservation: job.reservation })
@@ -84,23 +87,28 @@ async function deliver(job: IConversion, meta?: RequestInfo): Promise<boolean> {
     cents: payment?.amount,
     at: eventAt,
     category: reservation.categorySlug,
-    attribution: reservation.attribution,
+    attribution,
     email: customer?.email,
     phone: customer?.phone,
     online: payment?.provider === "payphone",
   };
 
-  if (job.destination === "ga4") return deliverGA(input);
-  if (job.destination === "ads") return deliverAds(input);
+  const category = job.destination === "ga4" ? "analytics" : "marketing";
+  const authorize = () => authorizeAttribution("reservation", job.reservation, category);
+  if (job.destination === "ga4") return deliverGA(input, authorize);
+  if (job.destination === "ads") return deliverAds(input, false, authorize);
   // Nunca atribuir al visitante la IP o el navegador del asesor.
-  return deliverMeta({
-    ...input,
-    ...meta,
-    source: input.online && meta?.userAgent ? "website" : "other",
-    event: job.kind === "purchase" ? "Purchase" : "Schedule",
-    eventId: `${job.kind}-${input.id}`,
-    value: payment?.amount,
-  });
+  return deliverMeta(
+    {
+      ...input,
+      ...meta,
+      source: input.online && meta?.userAgent ? "website" : "other",
+      event: job.kind === "purchase" ? "Purchase" : "Schedule",
+      eventId: `${job.kind}-${input.id}`,
+      value: payment?.amount,
+    },
+    authorize,
+  );
 }
 
 const eligible = () => ({
@@ -155,9 +163,9 @@ export async function queueConversions(
   try {
     if (!env.GA4_API_SECRET && !env.META_CAPI_TOKEN && !env.GOOGLE_REFRESH_TOKEN) return;
     const reservation = await Reservation.findById(reservationId)
-      .select("attribution confirmedAt")
+      .select("attribution consent confirmedAt")
       .lean<any>();
-    const targets = destinations(reservation?.attribution, kind);
+    const targets = destinations(effectiveAttribution(reservation), kind);
     if (!targets.length) return;
     const at = kind === "confirmed" ? reservation.confirmedAt : new Date();
     const ids = await Promise.all(

@@ -1,4 +1,6 @@
 import { campaignOnly } from "./attribution.service";
+import { authorizeAttribution } from "./consent.service";
+import { isObjectIdOrHexString } from "mongoose";
 import crypto from "crypto";
 import axios from "axios";
 import { env } from "../config/env";
@@ -30,8 +32,7 @@ async function deliver(event: WebhookEvent, data: unknown): Promise<void> {
     const url = setting?.integrations?.webhookUrl || env.WEBHOOK_URL;
     if (!url) return;
 
-    const body = JSON.stringify({ event, data, at: new Date().toISOString() },
-      (key, value) => key === "attribution" ? campaignOnly(value) : value);
+    const body = JSON.stringify({ event, data: await crmData(event, data), at: new Date().toISOString() });
     const headers: Record<string, string> = { "Content-Type": "application/json" };
     if (env.WEBHOOK_SECRET) {
       headers["X-Ponce-Signature"] = crypto.createHmac("sha256", env.WEBHOOK_SECRET).update(body).digest("hex");
@@ -40,4 +41,25 @@ async function deliver(event: WebhookEvent, data: unknown): Promise<void> {
   } catch (error) {
     console.error(`[webhook] ${event} no se pudo entregar:`, (error as Error).message);
   }
+}
+
+/** El CRM operativo no depende del permiso comercial. Solo la atribución del
+ * sujeto verificado se añade después de quitar objetos y credenciales heredados. */
+async function crmData(event: WebhookEvent, data: unknown) {
+  const operational = JSON.parse(JSON.stringify(data, (key, value) =>
+    ["attribution", "consent", "consentProof", "consentProofHash", "accessToken"].includes(key)
+      ? undefined : value,
+  ));
+  if (event === "payment.approved") return operational;
+  const subject = event.startsWith("lead.") ? "lead" : "reservation";
+  const id = subject === "lead" ? operational._id : operational.id;
+  if (!isObjectIdOrHexString(id)) return operational;
+  try {
+    const fresh = await authorizeAttribution(subject, id, "campaign");
+    if (fresh.analyticsConsent === "granted" || fresh.marketingConsent === "granted")
+      operational.attribution = campaignOnly(fresh);
+  } catch {
+    // Sin verificación vigente, enviar únicamente la información operativa.
+  }
+  return operational;
 }

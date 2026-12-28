@@ -48,7 +48,7 @@ async function validate() {
     }
     if (checkAds) {
       sample.attribution.marketingConsent = "granted";
-      const valid = await deliverAds(sample, true);
+      const valid = await deliverAds(sample, true, async () => sample.attribution);
       if (!valid) throw new Error("Falta configurar Data Manager");
       console.log("Google Ads validó la solicitud sin registrar una conversión", kind);
     }

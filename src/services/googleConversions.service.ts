@@ -51,9 +51,13 @@ export function gaPayload(input: ConversionInput) {
   };
 }
 
-export async function deliverGA(input: ConversionInput): Promise<boolean> {
-  const payload = gaPayload(input);
-  if (!payload || !env.GA4_MEASUREMENT_ID || !env.GA4_API_SECRET) return false;
+export async function deliverGA(
+  input: ConversionInput,
+  authorize: () => Promise<Partial<Attribution>>,
+): Promise<boolean> {
+  if (!env.GA4_MEASUREMENT_ID || !env.GA4_API_SECRET) return false;
+  const payload = gaPayload({ ...input, attribution: await authorize() });
+  if (!payload) return false;
   // La respuesta 2xx acredita transporte. Comprobar procesamiento en DebugView.
   await axios.post("https://www.google-analytics.com/mp/collect", payload, {
     ...config,
@@ -134,9 +138,12 @@ export function adsPayload(input: ConversionInput) {
   };
 }
 
-export async function deliverAds(input: ConversionInput, validateOnly = false): Promise<boolean> {
-  const payload = adsPayload(input);
-  if (!payload || !adsEnabled(input.kind)) return false;
+export async function deliverAds(
+  input: ConversionInput,
+  validateOnly: boolean,
+  authorize: () => Promise<Partial<Attribution>>,
+): Promise<boolean> {
+  if (!adsEnabled(input.kind) || !adsPayload(input)) return false;
   const { data } = await axios.post(
     "https://oauth2.googleapis.com/token",
     new URLSearchParams({
@@ -148,6 +155,9 @@ export async function deliverAds(input: ConversionInput, validateOnly = false): 
     config,
   );
   if (!data?.access_token) throw new Error("Falta autorización de Data Manager");
+  // La autorización de Ads puede tardar. Revisar el permiso después de esa espera.
+  const payload = adsPayload({ ...input, attribution: await authorize() });
+  if (!payload) return false;
   const response = await axios.post(
     "https://datamanager.googleapis.com/v1/events:ingest",
     { ...payload, validateOnly },

@@ -6,6 +6,7 @@ import { env } from "../config/env";
 import { waitUntil } from "@vercel/functions";
 import type { Attribution } from "../models/shared.schema";
 import { toE164 } from "../utils/phone";
+import { authorizeAttribution } from "./consent.service";
 
 export type CapiEvent = "Lead" | "InitiateCheckout" | "Purchase" | "Contact" | "Schedule";
 
@@ -69,9 +70,12 @@ export function metaEnabled() {
 }
 
 /** Para conversiones de negocio los errores vuelven a la cola de reintentos. */
-export async function deliverMeta(input: CapiInput): Promise<boolean> {
+export async function deliverMeta(
+  input: CapiInput,
+  authorize: () => Promise<Partial<Attribution>>,
+): Promise<boolean> {
   if (!metaEnabled()) return false;
-  const payload = metaPayload(input);
+  const payload = metaPayload({ ...input, attribution: await authorize() });
   if (!payload) return false;
   const { data } = await axios.post(
     `https://graph.facebook.com/${env.META_API_VERSION}/${env.META_PIXEL_ID}/events`,
@@ -83,8 +87,12 @@ export async function deliverMeta(input: CapiInput): Promise<boolean> {
 }
 
 /** Lead y checkout comparten identificador con el Pixel y no bloquean el formulario. */
-export function sendCapiEvent(input: CapiInput): Promise<void> {
-  const work = deliverMeta(input)
+export function sendCapiEvent(
+  subject: "lead" | "reservation",
+  id: unknown,
+  input: Omit<CapiInput, "attribution">,
+): Promise<void> {
+  const work = deliverMeta(input, () => authorizeAttribution(subject, id, "marketing"))
     .then(() => {})
     .catch(() => {
       console.error(`[capi] No se pudo entregar ${input.event}`);

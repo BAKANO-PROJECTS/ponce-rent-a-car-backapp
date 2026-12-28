@@ -36,6 +36,26 @@ export interface Attribution {
   visitId?: string;
 }
 
+/** Estado vigente independiente de la atribución original. Sin estado, no hay autorización. */
+export interface Consent {
+  version: number;
+  analytics: boolean;
+  marketing: boolean;
+  changedAt: Date;
+  authorizations: number;
+}
+
+export const ConsentSchema = new Schema<Consent>(
+  {
+    version: { type: Number, required: true, min: 1 },
+    analytics: { type: Boolean, required: true },
+    marketing: { type: Boolean, required: true },
+    changedAt: { type: Date, required: true },
+    authorizations: { type: Number, default: 0 },
+  },
+  { _id: false },
+);
+
 export const AttributionSchema = new Schema<Attribution>(
   {
     utmSource: { type: String, default: "" },
